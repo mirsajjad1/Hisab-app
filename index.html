@@ -1,0 +1,114 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Hisab</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Hisab">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon.png">
+<style>
+:root{color-scheme:light dark;--bg:#e9f1ee;--card:#fff;--ink:#12302b;--mute:#587069;--in:#0b7355;--out:#b23a2e}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1b19;--card:#172a27;--ink:#e6f2ee;--mute:#93ada6;--in:#4fd1a5;--out:#ff8a7a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px -apple-system,system-ui,sans-serif;padding:calc(env(safe-area-inset-top) + 20px) 16px calc(env(safe-area-inset-bottom) + 24px);max-width:480px;margin-inline:auto}
+h1{font-size:15px;font-weight:500;color:var(--mute);margin:0}
+#big{font:700 46px ui-rounded,-apple-system,sans-serif;margin:2px 0 12px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.bar{height:14px;border-radius:7px;background:var(--card);overflow:hidden}
+#fill{height:100%;width:0;background:var(--in);transition:width .5s,background .3s}
+.over #big{color:var(--out)}.over #fill{background:var(--out)}
+.stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin:14px 0}
+.stats div,form,li{background:var(--card);border-radius:14px;padding:12px}
+.stats span{display:block;font-size:12px;color:var(--mute)}.stats b{overflow-wrap:anywhere}
+input,button{font:inherit;border:0;border-radius:10px;padding:13px;width:100%;color:var(--ink);background:var(--bg)}
+input{margin-bottom:8px}
+.row{display:flex;gap:8px}.day{margin-bottom:12px}.day input{margin:0;min-width:0;background:var(--card);-webkit-appearance:none;appearance:none}.day button{width:auto;background:var(--card)}.row input{min-width:0}form{margin-bottom:8px}h2{font-size:15px;margin:0 0 8px}button{font-weight:600;cursor:pointer;transition:transform .1s}button:active{transform:scale(.96)}
+.in{background:var(--in);color:var(--bg)}.out{background:var(--out);color:var(--bg)}
+ul{list-style:none;padding:0}
+li{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+li.new{animation:in .3s}@keyframes in{from{opacity:0;transform:translateY(-10px)}}
+li p{margin:0;flex:1;min-width:0;overflow-wrap:anywhere}li small{display:block;color:var(--mute)}
+li button{width:40px;padding:8px}
+#msg{color:var(--out);min-height:20px;margin:6px 0 0;font-size:14px}
+footer{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}footer button{background:var(--card);font-size:14px}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body>
+<main id="app">
+<div class="row day"><input type="date" id="day" aria-label="Show date"><button type="button" id="today">Today</button></div>
+<h1 id="label">Money left</h1><div id="big" aria-live="polite"></div>
+<div class="bar"><div id="fill"></div></div>
+<div class="stats"><div><span>Gave this day</span><b id="got"></b></div><div><span>Spent this day</span><b id="spent"></b></div><div><span>Extra spent</span><b id="extra"></b></div></div>
+<form data-t="in"><h2>Boss gave</h2>
+<div class="row"><input name="amt" inputmode="decimal" placeholder="৳ Amount" aria-label="Boss gave amount" autocomplete="off"><input name="note" placeholder="Note" aria-label="Boss gave note" autocomplete="off"></div>
+<button class="in">Add</button></form>
+<form data-t="out"><h2>I spent</h2>
+<div class="row"><input name="amt" inputmode="decimal" placeholder="৳ Amount" aria-label="I spent amount" autocomplete="off"><input name="note" placeholder="Note" aria-label="I spent note" autocomplete="off"></div>
+<button class="out">Add</button></form>
+<h2>Boss gave</h2><ul id="list-in"></ul>
+<h2>I spent</h2><ul id="list-out"></ul>
+<p id="msg" role="status"></p>
+<footer><button id="share">Share report</button><button id="backup">Back up</button><button id="restore">Restore</button></footer>
+<input type="file" id="file" accept=".json,application/json" multiple hidden>
+</main>
+<script src="logic.js"></script>
+<script>
+const $=id=>document.getElementById(id),KEY='hisab';
+let items=[];
+try{items=clean(JSON.parse(localStorage.getItem(KEY)||'[]'))}catch(e){$('msg').textContent='Saved data could not be read.'}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(items))}catch(e){$('msg').textContent='Not saved: phone storage is blocked or full.'}};
+const dayKey=ms=>{const d=new Date(ms);return new Date(ms-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+let today=dayKey(Date.now());$('day').value=$('day').max=today;
+$('day').onchange=()=>{if(!$('day').value)$('day').value=today;render()};
+$('today').onclick=()=>{$('day').value=today;render()};
+document.addEventListener('visibilitychange',()=>{const n=dayKey(Date.now());if(n===today)return;if($('day').value===today)$('day').value=n;today=$('day').max=n;render()});
+function render(newId){
+  const day=$('day').value,list=items.filter(x=>dayKey(x.id)===day),d=totals(list),t=totals(items.filter(x=>dayKey(x.id)<=day)),over=t.extra>0;
+  $('app').className=over?'over':'';
+  $('label').textContent=over?'Extra spent (boss owes you)':'Money left';
+  $('big').textContent=money(over?t.extra:t.left);
+  $('got').textContent=money(d.got);$('spent').textContent=money(d.spent);$('extra').textContent=money(t.extra);
+  $('fill').style.width=(over?100:t.got?t.left/t.got*100:0)+'%';
+  for(const type of ['in','out'])$('list-'+type).replaceChildren(...list.filter(x=>x.type===type).reverse().map(x=>{
+    const li=document.createElement('li'),p=document.createElement('p'),s=document.createElement('small'),b=document.createElement('b'),d=document.createElement('button');
+    if(x.id===newId)li.className='new';
+    p.textContent=x.note||(x.type==='in'?'From boss':'Expense');
+    s.textContent=new Date(x.id).toLocaleString('en-GB',{hour:'2-digit',minute:'2-digit'});p.append(s);
+    b.textContent=(x.type==='in'?'+':'−')+money(x.p);b.style.color=`var(--${x.type})`;
+    d.textContent='✕';d.ariaLabel='Delete';
+    d.onclick=()=>{if(d.textContent==='✕'){d.textContent='🗑';setTimeout(()=>d.textContent='✕',3000);return}items=items.filter(y=>y!==x);save();render()};
+    li.append(p,b,d);return li}));
+}
+function add(f){
+  const type=f.dataset.t,p=toPaisa(f.elements.amt.value);
+  if(!p){$('msg').textContent='Enter an amount above 0, like 250 or 99.50.';return}
+  const now=new Date(),day=$('day').value;let id=new Date(day+'T'+now.toTimeString().slice(0,8)).getTime()+now.getMilliseconds();
+  while(items.some(y=>y.id===id))id++;
+  const x={id,type,p,note:f.elements.note.value.trim()};
+  items.push(x);items.sort((a,b)=>a.id-b.id);$('msg').textContent='';f.reset();save();render(x.id);
+}
+document.querySelectorAll('form').forEach(f=>f.onsubmit=e=>{e.preventDefault();add(f)});
+async function send(name,text,type){
+  const file=new File([text],name,{type});
+  try{
+    if(navigator.canShare?.({files:[file]}))await navigator.share({files:[file]});
+    else{const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;a.click()}
+    return true;
+  }catch(e){if(e.name!=='AbortError')$('msg').textContent='Could not share the file.';return false}
+}
+async function backup(){
+  if(!items.length){$('msg').textContent='No entries to back up.';return}
+  const stamp=new Date().toISOString().replace(/[:.]/g,'-');
+  if(await send(`hisab-backup-${stamp}.json`,JSON.stringify(items),'application/json'))$('msg').textContent=`Backup file made with all ${items.length} ${items.length===1?'entry':'entries'}.`
+}
+$('share').onclick=()=>send('report.txt',report(items),'text/plain');
+$('backup').onclick=backup;
+$('restore').onclick=()=>$('file').click();
+$('file').onchange=async e=>{
+  try{
+    let d=[];for(const f of e.target.files){const part=clean(JSON.parse(await f.text()));if(!part.length)throw 0;d=d.concat(part)}
+    if(!d.length)return;
+    items=clean([...new Map([...items,...d].map(x=>[x.id,x])).values()]);save();render();$('msg').textContent='Backup restored.'}
+  catch(_){$('msg').textContent='That is not a Hisab backup file.'}
+  e.target.value='';
+};
+render();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+navigator.storage?.persist?.();
+</script></body></html>
